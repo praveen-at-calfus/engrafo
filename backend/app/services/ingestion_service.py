@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from datetime import datetime
 from typing import List, Optional, Tuple
 
 import fitz  # PyMuPDF
@@ -64,6 +65,7 @@ def ingest_document(
     title: str,
     uploaded_by: uuid.UUID,
     replaces_document_id: Optional[uuid.UUID] = None,
+    effective_date: Optional[datetime] = None,
 ) -> Document:
     """Persist a PDF, chunk + embed it, and (optionally) retire the version it replaces."""
     settings.ensure_storage_dirs()
@@ -73,25 +75,26 @@ def ingest_document(
     with open(storage_path, "wb") as handle:
         handle.write(file_bytes)
 
-    version = 1
-    if replaces_document_id is not None:
-        old = db.get(Document, replaces_document_id)
-        if old is not None:
-            old.is_active = False
-            old.superseded_by_id = document_id
-            version = old.version + 1
-
     document = Document(
         id=document_id,
         title=title,
         filename=filename,
         storage_path=storage_path,
         checksum=hashlib.sha256(file_bytes).hexdigest(),
-        version=version,
+        version=1,
         is_active=True,
         uploaded_by=uploaded_by,
+        **({"effective_date": effective_date} if effective_date else {}),
     )
     db.add(document)
+    db.flush()  # the new row must exist before old.superseded_by_id can reference it
+
+    if replaces_document_id is not None:
+        old = db.get(Document, replaces_document_id)
+        if old is not None:
+            old.is_active = False
+            old.superseded_by_id = document_id
+            document.version = old.version + 1
 
     # Flatten pages into (page_number, chunk_text) records.
     records: List[Tuple[int, str]] = []

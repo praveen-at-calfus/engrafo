@@ -26,6 +26,13 @@ class Document(Base):
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     uploaded_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+    # Effective date defaults to upload time but HR can backdate/postdate it
+    # (e.g. a policy announced today taking effect next quarter).
+    effective_date = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Set when HR explicitly retires a policy with no replacement version.
+    # Distinct from superseded_by_id, which only applies when a new version exists.
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+
     chunks = relationship(
         "Chunk",
         back_populates="document",

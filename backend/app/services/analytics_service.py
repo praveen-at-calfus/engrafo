@@ -192,7 +192,7 @@ def summary(db: Session) -> Dict[str, Any]:
 # --- Tool-calling agent -----------------------------------------------------
 
 _AGENT_SYSTEM_PROMPT = (
-    "You are an HR analytics assistant for Engrafo. Answer ONLY using the provided "
+    "You are an HR analytics assistant for HR Vichar. Answer ONLY using the provided "
     "tools, which query this organization's own HR-chatbot usage data. Never invent "
     "numbers and never call anything other than these tools. If a question cannot be "
     "answered with them, say so plainly. Cite the concrete figures the tools return, "

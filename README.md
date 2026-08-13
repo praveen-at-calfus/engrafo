@@ -1,8 +1,8 @@
-# Engrafo
+# HR Vichar
 
 An employee-facing HR knowledge and support system built around **grounded RAG**.
 
-Engrafo is not just "chat with PDFs" — it closes the loop:
+HR Vichar is not just "chat with PDFs" — it closes the loop:
 
 > Employee asks → system retrieves evidence → answers **with citations** → **escalates** when
 > the docs can't answer → HR responds once → **every** employee who asked is notified
@@ -33,7 +33,7 @@ Streamlit frontend  ──HTTP + JWT──▶  FastAPI backend  ──▶  Postg
 | Area | Decision |
 |---|---|
 | Answer grounding | Structured LLM output with an `insufficient_evidence` flag, plus a cheap cosine-similarity floor that skips the LLM entirely on off-topic questions. |
-| Escalation de-dup | A new unanswerable question is linked to an existing **open** escalation if its embedding is ≥ 0.85 cosine-similar, so HR answers a recurring question once and everyone who asked is notified. |
+| Escalation de-dup | A new unanswerable question is linked to an existing **open** escalation if its embedding is ≥ 0.6 cosine-similar, so HR answers a recurring question once and everyone who asked is notified. |
 | Notifications vs email | The in-app `Notification` row is the source of truth (committed synchronously). Email is sent afterwards via `BackgroundTasks` — best-effort, no Celery. |
 | PDF highlight | Bounding boxes are captured at ingestion (PyMuPDF). Highlighted page images are rendered on first request and cached under `data/highlighted/`. Served through an auth-gated endpoint, never a shared volume. |
 | HR analytics | The LLM is given only a fixed set of **bounded aggregation functions** as tools — never raw SQL — so it cannot run an unsafe or unbounded query. |
@@ -54,7 +54,7 @@ backend/app/
   main.py     app wiring + startup (pgvector + create_all)
 frontend/     streamlit_app.py
 data/         pdfs/ (uploaded sources) + highlighted/ (rendered cache)
-scripts/      seed.py
+scripts/      seed.py, ingest.py (batch PDF ingest)
 tests/        test_smoke.py
 ```
 
@@ -77,6 +77,14 @@ docker compose up --build            # starts db, backend, frontend, mailhog
 docker compose exec backend python scripts/seed.py   # create HR + employee accounts
 ```
 
+To bulk-index PDFs, drop them in `data/pdfs/<subfolder>/` and run the batch ingester
+(idempotent — skips anything already indexed by checksum):
+
+```bash
+docker compose exec backend python scripts/ingest.py                     # default: data/pdfs/policies
+docker compose exec backend python scripts/ingest.py /app/data/pdfs/policies
+```
+
 Then open:
 
 | URL | What |
@@ -89,9 +97,9 @@ Then open:
 
 | Email | Password | Role |
 |---|---|---|
-| hr@engrafo.com | hr12345 | hr |
-| alex@engrafo.com | emp12345 | employee |
-| sam@engrafo.com | emp12345 | employee |
+| hr@hr-vichar.com | hr12345 | hr |
+| alex@hr-vichar.com | emp12345 | employee |
+| sam@hr-vichar.com | emp12345 | employee |
 
 ---
 
@@ -124,7 +132,7 @@ extraction + highlight rendering — all without needing Postgres or OpenAI.
 
 All settings live in `.env` (see `.env.example`). Notable knobs:
 
-- `RETRIEVAL_SIMILARITY_FLOOR` (default 0.75) — below this top-match similarity, skip the LLM and escalate.
-- `ESCALATION_DEDUP_THRESHOLD` (default 0.85) — similarity above which a question links to an existing escalation.
+- `RETRIEVAL_SIMILARITY_FLOOR` (default 0.30) — below this top-match similarity, skip the LLM and escalate. Calibrated for `text-embedding-3-small` (relevant matches score ~0.55–0.71, off-topic ~0.15–0.37).
+- `ESCALATION_DEDUP_THRESHOLD` (default 0.6) — query-to-query similarity above which a question links to an existing open escalation (paraphrases score ~0.67–0.75, distinct questions ~0.27).
 - `CHUNK_SIZE_TOKENS` / `CHUNK_OVERLAP_TOKENS` — ingestion chunking.
 - `SMTP_*` — dev defaults target the bundled Mailhog; point them at Gmail/SES/SendGrid for real delivery.

@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import uuid
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
 
 class AnalyticsAskRequest(BaseModel):
     question: str = Field(min_length=1)
+    conversation_id: Optional[uuid.UUID] = None
 
 
 class AnalyticsAskResponse(BaseModel):
     answer: str
     tool_calls: List[str] = []
+    conversation_id: uuid.UUID
 
 
 class AnalyticsSummary(BaseModel):

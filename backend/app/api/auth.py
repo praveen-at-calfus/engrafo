@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
+from typing import List
+
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -17,7 +20,14 @@ from app.core.security import (
 )
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import AccessToken, RefreshRequest, Token, UserCreate, UserOut
+from app.schemas.user import (
+    AccessToken,
+    RefreshRequest,
+    Token,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -61,11 +71,18 @@ def me(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+@router.get("/users", response_model=List[UserOut])
+def list_users(
+    db: Session = Depends(get_db), _hr: User = Depends(require_role("hr", "admin"))
+) -> List[User]:
+    return db.query(User).order_by(User.email).all()
+
+
 @router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(
     payload: UserCreate,
     db: Session = Depends(get_db),
-    _hr: User = Depends(require_role("hr")),
+    _hr: User = Depends(require_role("hr", "admin")),
 ) -> User:
     if db.query(User).filter(User.email == payload.email).first() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
@@ -75,8 +92,29 @@ def create_user(
         role=payload.role,
         full_name=payload.full_name,
         department=payload.department,
+        join_date=payload.join_date,
+        employment_type=payload.employment_type,
+        work_location=payload.work_location,
+        level=payload.level,
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: uuid.UUID,
+    payload: UserUpdate,
+    db: Session = Depends(get_db),
+    _hr: User = Depends(require_role("hr", "admin")),
+) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(user, field, value)
     db.commit()
     db.refresh(user)
     return user

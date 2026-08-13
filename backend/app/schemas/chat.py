@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1)
+    conversation_id: Optional[uuid.UUID] = None
+
+
+class RateAnswerRequest(BaseModel):
+    rating: Literal["up", "down"]
+    comment: Optional[str] = None
 
 
 class CitationOut(BaseModel):
@@ -23,6 +29,7 @@ class CitationOut(BaseModel):
 
 class AskResponse(BaseModel):
     query_id: uuid.UUID
+    conversation_id: uuid.UUID
     answer_text: str
     insufficient_evidence: bool
     escalation_id: Optional[uuid.UUID] = None

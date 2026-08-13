@@ -35,7 +35,7 @@ def _representative_question(db: Session, escalation: Escalation) -> str:
 def list_escalations(
     status_filter: str = "open",
     db: Session = Depends(get_db),
-    _hr: User = Depends(require_role("hr")),
+    _hr: User = Depends(require_role("hr", "admin")),
 ) -> List[EscalationOut]:
     query = db.query(Escalation)
     if status_filter in ("open", "resolved"):
@@ -61,7 +61,7 @@ def resolve_escalation(
     payload: ResolveEscalationRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    hr_user: User = Depends(require_role("hr")),
+    hr_user: User = Depends(require_role("hr", "admin")),
 ) -> EscalationOut:
     try:
         escalation = notification_service.resolve_escalation(

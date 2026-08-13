@@ -18,3 +18,6 @@ class NotificationOut(BaseModel):
     escalation_id: Optional[uuid.UUID] = None
     query_id: Optional[uuid.UUID] = None
     created_at: datetime
+    # Populated for HR-resolution notifications so the employee sees the answer.
+    question_text: Optional[str] = None
+    answer_text: Optional[str] = None

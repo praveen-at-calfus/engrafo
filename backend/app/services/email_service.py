@@ -48,7 +48,7 @@ def send_hr_resolution_email(to_email: str, employee_question: str, hr_answer: s
   <p><strong>HR's response:</strong></p>
   <p>{hr_answer}</p>
   <p style="margin-top: 24px; color: #888; font-size: 12px;">
-    You can also see this reply in the Engrafo app.
+    You can also see this reply in the HR Vichar app.
   </p>
 </div>
 """

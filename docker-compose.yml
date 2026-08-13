@@ -2,15 +2,15 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: engrafo
-      POSTGRES_PASSWORD: engrafo
-      POSTGRES_DB: engrafo
+      POSTGRES_USER: hr-vichar
+      POSTGRES_PASSWORD: hr-vichar
+      POSTGRES_DB: hr-vichar
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
       - "${DB_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U engrafo"]
+      test: ["CMD-SHELL", "pg_isready -U hr-vichar"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,13 +21,16 @@ services:
       - "${MAILHOG_SMTP_PORT:-1025}:1025"   # SMTP
       - "${MAILHOG_UI_PORT:-8025}:8025"     # web UI
 
+  # Backend and frontend share one image (built here); the frontend just
+  # overrides the command to run Streamlit instead of uvicorn.
   backend:
     build:
       context: .
-      dockerfile: backend/Dockerfile
+      dockerfile: Dockerfile
+    image: hr-vichar:latest
     env_file: .env
     environment:
-      DATABASE_URL: postgresql+psycopg2://engrafo:engrafo@db:5432/engrafo
+      DATABASE_URL: postgresql+psycopg2://hr-vichar:hr-vichar@db:5432/hr-vichar
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
@@ -38,9 +41,14 @@ services:
         condition: service_healthy
 
   frontend:
-    build:
-      context: .
-      dockerfile: frontend/Dockerfile
+    image: hr-vichar:latest
+    command:
+      - streamlit
+      - run
+      - frontend/streamlit_app.py
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --server.headless=true
     env_file: .env
     environment:
       API_BASE_URL: http://backend:8000

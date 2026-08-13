@@ -3,18 +3,35 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr
+
+Role = Literal["employee", "hr", "manager", "admin"]
 
 
 class UserCreate(BaseModel):
     email: EmailStr
     password: str
-    role: Literal["employee", "hr"] = "employee"
+    role: Role = "employee"
     full_name: Optional[str] = None
     department: Optional[str] = None
+    join_date: Optional[date] = None
+    employment_type: Optional[str] = None
+    work_location: Optional[str] = None
+    level: Optional[str] = None
+
+
+class UserUpdate(BaseModel):
+    role: Optional[Role] = None
+    full_name: Optional[str] = None
+    department: Optional[str] = None
+    join_date: Optional[date] = None
+    employment_type: Optional[str] = None
+    work_location: Optional[str] = None
+    level: Optional[str] = None
+    is_active: Optional[bool] = None
 
 
 class UserOut(BaseModel):
@@ -24,6 +41,12 @@ class UserOut(BaseModel):
     email: EmailStr
     role: str
     full_name: Optional[str] = None
+    department: Optional[str] = None
+    join_date: Optional[date] = None
+    employment_type: Optional[str] = None
+    work_location: Optional[str] = None
+    level: Optional[str] = None
+    is_active: bool
     created_at: datetime
 
 

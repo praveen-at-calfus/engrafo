@@ -50,6 +50,73 @@ def test_require_role_allows_and_blocks():
     assert exc.value.status_code == 403
 
 
+def test_require_role_supports_multiple_roles():
+    from fastapi import HTTPException
+
+    guard = require_role("hr", "admin")
+    assert guard(user=_DummyUser("hr")).role == "hr"
+    assert guard(user=_DummyUser("admin")).role == "admin"
+
+    with pytest.raises(HTTPException) as exc:
+        guard(user=_DummyUser("employee"))
+    assert exc.value.status_code == 403
+
+
+def test_user_roles_include_manager_and_admin():
+    from app.models.user import USER_ROLES
+
+    assert set(USER_ROLES) == {"employee", "manager", "hr", "admin"}
+
+
+def test_assert_secure_blocks_placeholder_secret_in_production():
+    from app.core.config import Settings, assert_secure
+
+    dev = Settings(environment="development", jwt_secret_key="change-me-in-production")
+    assert_secure(dev)  # no error: dev tolerates the placeholder
+
+    prod_unsafe = Settings(environment="production", jwt_secret_key="change-me-in-production")
+    with pytest.raises(RuntimeError):
+        assert_secure(prod_unsafe)
+
+    prod_safe = Settings(environment="production", jwt_secret_key="a-real-generated-secret")
+    assert_secure(prod_safe)  # no error
+
+
+def test_cors_origins_list_parses_allowlist():
+    from app.core.config import Settings
+
+    assert Settings(cors_allow_origins="*").cors_origins_list == ["*"]
+    assert Settings(cors_allow_origins="https://a.example, https://b.example").cors_origins_list == [
+        "https://a.example",
+        "https://b.example",
+    ]
+
+
+def test_comparison_intent_detector():
+    from app.services.rag_service import _wants_comparison
+
+    assert _wants_comparison("What changed between the 2025 and 2026 leave policy?")
+    assert _wants_comparison("How does this compare to last year's policy?")
+    assert not _wants_comparison("How many paid leave days do I get per year?")
+
+
+def test_rate_answer_request_rejects_unknown_rating():
+    from pydantic import ValidationError
+
+    from app.schemas.chat import RateAnswerRequest
+
+    RateAnswerRequest(rating="up")
+    RateAnswerRequest(rating="down", comment="not helpful")
+    with pytest.raises(ValidationError):
+        RateAnswerRequest(rating="sideways")
+
+
+def test_extract_words_ignores_punctuation_and_case():
+    from app.services.document_service import _extract_words
+
+    assert _extract_words("BGV Policy_Ver1.0") == {"bgv", "policy", "ver"}
+
+
 def _make_pdf(path: str, text: str) -> None:
     import fitz
 

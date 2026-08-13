@@ -42,7 +42,10 @@ def resolve_escalation(
     escalation.resolved_at = now
 
     linked_queries = db.query(Query).filter(Query.escalation_id == escalation_id).all()
+    # Remember one query per employee so the notification can surface their answer.
+    user_to_query: dict = {}
     for query in linked_queries:
+        user_to_query.setdefault(query.user_id, query.id)
         answer = db.query(Answer).filter(Answer.query_id == query.id).first()
         if answer is not None:
             answer.answer_text = response_text
@@ -51,11 +54,12 @@ def resolve_escalation(
             answer.hr_resolved_at = now
 
     # One notification per distinct employee, even if they asked more than once.
-    for user_id in {query.user_id for query in linked_queries}:
+    for user_id, query_id in user_to_query.items():
         db.add(
             Notification(
                 user_id=user_id,
                 escalation_id=escalation_id,
+                query_id=query_id,
                 message=_RESOLVED_MESSAGE,
                 is_read=False,
             )

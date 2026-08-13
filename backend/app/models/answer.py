@@ -25,6 +25,9 @@ class Answer(Base):
     model_name = Column(String, nullable=True)
     hr_resolved = Column(Boolean, nullable=False, default=False)
     hr_resolved_at = Column(DateTime(timezone=True), nullable=True)
+    rating = Column(String, nullable=True)  # "up" | "down"
+    rating_comment = Column(Text, nullable=True)
+    rated_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     query = relationship("Query", back_populates="answer")

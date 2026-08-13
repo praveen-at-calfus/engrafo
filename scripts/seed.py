@@ -12,19 +12,44 @@ from app.main import init_database
 from app.models.user import User
 
 SEED_USERS = [
-    {"email": "hr@engrafo.com", "password": "hr12345", "role": "hr", "full_name": "Harper (HR)"},
+    {"email": "praveen.patil@calfus.com", "password": "hr12345", "role": "hr", "full_name": "Harper"},
     {
-        "email": "alex@engrafo.com",
+        "email": "alex@hr-vichar.com",
         "password": "emp12345",
         "role": "employee",
-        "full_name": "Alex (Employee)",
+        "full_name": "Alex",
     },
     {
-        "email": "sam@engrafo.com",
+        "email": "sam@hr-vichar.com",
         "password": "emp12345",
         "role": "employee",
-        "full_name": "Sam (Employee)",
+        "full_name": "Sam",
     },
+    # 10 additional employees across departments for richer demo data.
+    {"email": "priya@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Priya Nair", "department": "Engineering"},
+    {"email": "diego@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Diego Ramirez", "department": "Engineering"},
+    {"email": "mei@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Mei Chen", "department": "Product"},
+    {"email": "omar@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Omar Haddad", "department": "Sales"},
+    {"email": "lena@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Lena Kowalski", "department": "Marketing"},
+    {"email": "tom@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Tom Fitzgerald", "department": "Finance"},
+    {"email": "aisha@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Aisha Bello", "department": "Customer Support"},
+    {"email": "noah@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Noah Andersen", "department": "Operations"},
+    {"email": "yuki@hr-vichar.com", "password": "emp12345", "role": "employee",
+     "full_name": "Yuki Tanaka", "department": "Design"},
+    {"email": "grace@hr-vichar.com", "password": "emp12345", "role": "hr",
+     "full_name": "Grace Okoro", "department": "People Ops"},
+    {"email": "admin@hr-vichar.com", "password": "admin12345", "role": "admin",
+     "full_name": "Jordan Ellis", "department": "IT"},
+    {"email": "priya.admin@hr-vichar.com", "password": "admin12345", "role": "admin",
+     "full_name": "Priya Subramaniam", "department": "People Ops"},
 ]
 
 
@@ -42,6 +67,7 @@ def main() -> None:
                     hashed_password=hash_password(entry["password"]),
                     role=entry["role"],
                     full_name=entry["full_name"],
+                    department=entry.get("department"),
                 )
             )
             print(f"created: {entry['email']} ({entry['role']})")

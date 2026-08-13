@@ -5,8 +5,8 @@ from __future__ import annotations
 import uuid
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import Column, Computed, DateTime, ForeignKey, Index, Integer, Text
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
@@ -27,6 +27,7 @@ class Chunk(Base):
     text = Column(Text, nullable=False)
     token_count = Column(Integer, nullable=True)
     embedding = Column(Vector(settings.embedding_dim), nullable=False)
+    text_search = Column(TSVECTOR, Computed("to_tsvector('english', text)", persisted=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     document = relationship("Document", back_populates="chunks")
@@ -38,4 +39,5 @@ class Chunk(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        Index("ix_chunks_text_search", "text_search", postgresql_using="gin"),
     )

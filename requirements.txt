@@ -7,6 +7,7 @@ python-multipart==0.0.20
 sqlalchemy>=2.0,<2.1
 psycopg2-binary==2.9.10
 pgvector==0.3.6
+alembic==1.14.0
 
 # --- Settings / env ---
 pydantic==2.10.4
@@ -26,13 +27,20 @@ langchain-openai==0.2.14
 langchain-text-splitters==0.3.4
 tiktoken==0.8.0
 
+# --- Evaluation ---
+ragas==0.2.10
+datasets==3.2.0
+
 # --- PDF handling ---
 pymupdf==1.25.1
 pillow==11.1.0
 
 # --- Frontend ---
-streamlit>=1.32
+# Pinned: 1.40.x uses tornado (not starlette), so it coexists with FastAPI's
+# starlette pin in this single shared image. Still supports st.dialog/toggle/etc.
+streamlit==1.40.2
 requests==2.32.3
+streamlit-cookies-manager==0.2.0  # persist login across browser refreshes
 
 # --- Tests ---
 pytest==8.3.4
