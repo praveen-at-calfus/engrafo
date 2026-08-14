@@ -62,7 +62,7 @@ def _rechunk_document(db, document: Document) -> int:
                 page_number=page_number,
                 bbox=bbox,
                 text=text,
-                token_count=ingestion_service._count_tokens(text),
+                token_count=ingestion_service.count_tokens(text),
                 embedding=embedding,
             )
         )

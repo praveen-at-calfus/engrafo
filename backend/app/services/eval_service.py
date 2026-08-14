@@ -230,13 +230,27 @@ def run_evaluation(db: Session, triggered_by: uuid.UUID) -> EvalRun:
 
 
 def promote_to_golden_set(db: Session, query_id: uuid.UUID, created_by: uuid.UUID) -> Optional[EvalGoldenQuestion]:
-    """Turn a positively-rated, grounded answer into a golden retrieval/generation example."""
+    """Turn a positively-rated, grounded answer into a golden retrieval/generation example.
+
+    Idempotent: re-rating the same answer 👍 does not add a second copy, which
+    would otherwise double-weight that question in every later evaluation.
+    """
     query = db.get(Query, query_id)
     if query is None or query.answer is None or query.answer.insufficient_evidence:
         return None
     chunk_ids = [c.chunk_id for c in db.query(Citation).filter(Citation.answer_id == query.answer.id).all()]
     if not chunk_ids:
         return None
+    already = (
+        db.query(EvalGoldenQuestion)
+        .filter(
+            EvalGoldenQuestion.source == "feedback",
+            EvalGoldenQuestion.question_text == query.question_text,
+        )
+        .first()
+    )
+    if already is not None:
+        return already
     golden = EvalGoldenQuestion(
         question_text=query.question_text,
         expected_answer=query.answer.answer_text,

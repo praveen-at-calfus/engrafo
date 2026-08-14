@@ -1,0 +1,11 @@
+# The app injects its own stylesheet (see inject_styles in streamlit_app.py), so
+# these values only cover the moment before that CSS lands and the few widgets
+# Streamlit paints from its own theme. primaryColor is the same signal orange the
+# stylesheet uses, so nothing flashes a different accent on first paint.
+# Base/background are intentionally unset: the app owns light/dark itself.
+[theme]
+primaryColor = "#C2410C"
+font = "sans serif"
+
+[server]
+headless = true

@@ -149,6 +149,40 @@ def test_pdf_bbox_and_highlight(tmp_path, monkeypatch):
     assert Path(png_path).exists() and Path(png_path).stat().st_size > 0
 
 
+def test_resolution_email_escapes_html_but_not_plain_text(monkeypatch):
+    from app.services import email_service
+
+    sent = {}
+    monkeypatch.setattr(
+        email_service,
+        "send_email",
+        lambda to, subject, html_body, text_body=None: sent.update(
+            html=html_body, text=text_body
+        ),
+    )
+    email_service.send_hr_resolution_email(
+        "alex@example.com",
+        "Is 5 < 6 days of notice enough?",
+        "<b>No</b> — 30 days.",
+    )
+
+    # The HTML part must not carry the raw markup through into the message.
+    assert "<b>No</b>" not in sent["html"]
+    assert "&lt;b&gt;No&lt;/b&gt;" in sent["html"]
+    assert "5 &lt; 6" in sent["html"]
+    # ...while the plain-text alternative keeps the original characters.
+    assert "5 < 6" in sent["text"]
+    assert "<b>No</b>" in sent["text"]
+
+
+def test_count_tokens_matches_the_chunker_encoding():
+    from app.services import ingestion_service
+
+    # Public because scripts/rechunk.py rebuilds token_count with it too.
+    assert ingestion_service.count_tokens("") == 0
+    assert ingestion_service.count_tokens("paid leave policy") > 0
+
+
 def test_analytics_topics_stay_in_sync():
     from app.services import analytics_service
 

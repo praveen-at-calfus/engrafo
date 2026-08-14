@@ -6,28 +6,14 @@ a signage header. All state lives in st.session_state; every backend call goes
 through the api_* helpers, which attach the bearer token and transparently
 refresh it once on a 401.
 
-================================ DIRECTION CONTRACT ============================
-THESIS: HR Vichar is a wayfinding system. Every answer is a clear sign that
-  routes the reader to its cited source; legibility and hierarchy lead, and the
-  one signal color marks exactly what to act on and where the source is.
-  Refuses busy texture and low-contrast decoration for maximum readability.
-OWN-WORLD: Warm off-white ground, white panels, strong near-black ink (21:1
-  body contrast), ONE signal color (deep signal-orange #C2410C) used only in
-  solid fields: directional markers, SOURCE tags, primary actions, active nav.
-  Public Sans for reading and UI, Spline Sans Mono for source codes. Flat
-  rectangular panels, thick rules, generous air. Dark mode keeps the contrast.
-STORY: The visitor reads a clear sign, asks a question, and receives a numbered
-  ENTRY whose answer points to its exact source document and page; unanswerable
-  questions are marked ESCALATED and routed to a human.
-FIRST VIEWPORT: A signage header (orange marker + HR VICHAR) over a calm ground;
-  the question line at the foot; answers as clean signs with a SOURCE tag.
-FORM: Wayfinding / Signage system; grounded direction; seed key a9cad855
-  (concept-seed --scope direction --mode operate).
-FINISH: unreviewed and undocumented is unfinished; this build ends with the
-  finish review, the verdict, and DESIGN.md.
-===============================================================================
+Visual language — wayfinding signage: a warm off-white ground, white panels,
+near-black ink, and one signal colour (deep orange #C2410C) reserved for the
+things that point somewhere — source tags, primary actions, the active nav tab.
+Public Sans for reading, Spline Sans Mono for codes and labels. Dark mode keeps
+the same contrast. See inject_styles() for the whole stylesheet.
 """
 
+import html
 import os
 from datetime import date
 
@@ -130,17 +116,6 @@ def themed_bar_chart(data: dict) -> None:
         .configure_view(strokeWidth=0)
     )
     st.altair_chart(chart, use_container_width=True, theme=None)
-
-
-def inject_contract() -> None:
-    """Emit the direction contract into the DOM so the built page is auditable
-    (grep the served HTML for the seed key)."""
-    st.markdown(
-        "<!-- IMPECCABLE DIRECTION: Wayfinding / Signage · seed a9cad855 · "
-        "mode operate · FINISH: unreviewed and undocumented is unfinished; "
-        "ends with review, verdict, and DESIGN.md. -->",
-        unsafe_allow_html=True,
-    )
 
 
 def inject_styles() -> None:
@@ -511,8 +486,13 @@ def _try_refresh() -> bool:
 
 
 def api_request(method: str, path: str, *, retry: bool = True, **kwargs) -> requests.Response:
-    headers = {**_auth_headers(), **kwargs.pop("headers", {})}
-    resp = requests.request(method, f"{API_BASE_URL}{path}", headers=headers, timeout=TIMEOUT, **kwargs)
+    # kwargs is left untouched so the retry below re-sends the identical request
+    # (with a freshly refreshed bearer token merged in).
+    headers = {**_auth_headers(), **kwargs.get("headers", {})}
+    resp = requests.request(
+        method, f"{API_BASE_URL}{path}",
+        timeout=TIMEOUT, **{**kwargs, "headers": headers},
+    )
     if resp.status_code == 401 and retry:
         if _try_refresh():
             return api_request(method, path, retry=False, **kwargs)
@@ -606,7 +586,6 @@ def _perform_logout() -> None:
 
 def login_view() -> None:
     inject_styles()
-    inject_contract()
     # Light/dark toggle, top-right — the same control as the signed-in header, so
     # a visitor can set their preferred theme before signing in.
     _, toggle_col = st.columns([11, 1])
@@ -684,9 +663,11 @@ def top_bar(pages: dict) -> None:
         unsafe_allow_html=True,
     )
     role_label = ROLE_LABELS.get(user["role"], user["role"].title())
+    # Escaped: names and emails are account data, and this block is raw HTML.
+    who = html.escape(user.get("full_name") or user["email"])
     cols[1].markdown(
-        f'<div class="hr-vichar-user"><b>{user.get("full_name") or user["email"]}</b>'
-        f'<br><span class="hrv-role">{role_label}</span></div>',
+        f'<div class="hr-vichar-user"><b>{who}</b>'
+        f'<br><span class="hrv-role">{html.escape(role_label)}</span></div>',
         unsafe_allow_html=True,
     )
     for i, name in enumerate(nav):
@@ -1187,6 +1168,10 @@ def hr_conflicts_page() -> None:
     c = theme()
     for conflict in conflicts:
         with st.container(border=True):
+            # Escaped: document titles come from the uploaded filename / HR's
+            # own input, and this block is raw HTML.
+            title_a = html.escape(conflict["document_a_title"])
+            title_b = html.escape(conflict["document_b_title"])
             st.markdown(
                 f"""
                 <table style="width:100%; border-collapse:collapse; margin-bottom:0.5rem;">
@@ -1195,8 +1180,8 @@ def hr_conflicts_page() -> None:
                     <th style="border:1px solid {c['border']}; padding:6px 10px; text-align:left; color:{c['text']};">Document B</th>
                   </tr>
                   <tr>
-                    <td style="border:1px solid {c['border']}; padding:6px 10px; color:{c['text']};">{conflict['document_a_title']}</td>
-                    <td style="border:1px solid {c['border']}; padding:6px 10px; color:{c['text']};">{conflict['document_b_title']}</td>
+                    <td style="border:1px solid {c['border']}; padding:6px 10px; color:{c['text']};">{title_a}</td>
+                    <td style="border:1px solid {c['border']}; padding:6px 10px; color:{c['text']};">{title_b}</td>
                   </tr>
                 </table>
                 """,
@@ -1306,7 +1291,12 @@ def admin_evaluation_page() -> None:
                 metric_series.setdefault(key, []).append(value)
         for key, values in metric_series.items():
             if len(values) == len(runs):
-                themed_bar_chart({run["run_at"][:10]: v for run, v in zip(runs, values)})
+                # Key by date AND time: two runs on the same day would otherwise
+                # collapse into one bar and silently drop the earlier score.
+                themed_bar_chart(
+                    {run["run_at"][:16].replace("T", " "): v
+                     for run, v in zip(runs, values)}
+                )
                 st.caption(key.replace("_", " ").title())
 
 
@@ -1406,7 +1396,6 @@ def main() -> None:
         return
 
     inject_styles()
-    inject_contract()
     role = st.session_state["user"]["role"]
     pages = ROLE_PAGES.get(role, EMPLOYEE_PAGES)
 

@@ -6,12 +6,14 @@ Run inside the backend container:
 
 from __future__ import annotations
 
+import app.main  # noqa: F401  -- imports every model, populating the mapper registry
 from app.core.security import hash_password
 from app.db.session import SessionLocal
-from app.main import init_database
 from app.models.user import User
 
 SEED_USERS = [
+    # The primary HR login. A real address so resolution emails can be checked
+    # against a real inbox as well as Mailhog; every other account is fictional.
     {"email": "praveen.patil@calfus.com", "password": "hr12345", "role": "hr", "full_name": "Harper"},
     {
         "email": "alex@hr-vichar.com",
@@ -54,7 +56,6 @@ SEED_USERS = [
 
 
 def main() -> None:
-    init_database()
     db = SessionLocal()
     try:
         for entry in SEED_USERS:

@@ -10,10 +10,8 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
 
 from app.core.config import assert_secure, settings
-from app.db.session import engine
 
 # Import every model module so Base.metadata is fully populated for Alembic.
 from app.models import (  # noqa: F401
@@ -49,10 +47,17 @@ logger = logging.getLogger("hr-vichar")
 
 
 def init_database() -> None:
-    """Enable pgvector and bring the schema up to the latest migration."""
-    with engine.begin() as connection:
-        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    alembic_cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    """Bring the schema up to the latest migration.
+
+    The first revision also installs the pgvector extension, so this is the only
+    schema step the app needs at startup.
+    """
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+    # alembic.ini's relative script_location resolves against the working
+    # directory; pin it to the checkout so uvicorn, the scripts, and a local
+    # `python -m app.main` all find the same migrations no matter where they run.
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "migrations"))
     command.upgrade(alembic_cfg, "head")
 
 

@@ -10,21 +10,20 @@ Run inside the backend container:
 
 from __future__ import annotations
 
+import app.main  # noqa: F401  -- imports every model, populating the mapper registry
 from app.db.session import SessionLocal
-from app.main import init_database
 from app.services import eval_service
 
 
 def main() -> None:
-    init_database()
     db = SessionLocal()
     try:
         created = eval_service.generate_curated_golden_set(db)
         for golden in created:
             print(f"created: {golden.question_text!r}")
+        print(f"Done. Created {len(created)} curated golden question(s).")
     finally:
         db.close()
-    print(f"Done. Created {len(created)} curated golden question(s).")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import smtplib
@@ -38,18 +39,29 @@ def send_email(to: str, subject: str, html_body: str, text_body: Optional[str] =
 def send_hr_resolution_email(to_email: str, employee_question: str, hr_answer: str) -> None:
     """Notify an employee that HR answered their previously unanswered question."""
     subject = "Your HR question has been answered"
+    # Both halves are free text an employee typed or HR wrote, so they are
+    # escaped before going into the HTML part.
+    question = html.escape(employee_question)
+    answer = html.escape(hr_answer)
     html_body = f"""\
 <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #1a1a1a;">
   <p>Hello,</p>
   <p>HR has responded to your question:</p>
   <blockquote style="border-left: 3px solid #ccc; margin: 0; padding: 8px 16px; color: #555;">
-    {employee_question}
+    {question}
   </blockquote>
   <p><strong>HR's response:</strong></p>
-  <p>{hr_answer}</p>
+  <p>{answer}</p>
   <p style="margin-top: 24px; color: #888; font-size: 12px;">
     You can also see this reply in the HR Vichar app.
   </p>
 </div>
 """
-    send_email(to_email, subject, html_body)
+    # The plain-text alternative is built from the originals, so escaping the
+    # HTML part doesn't leak entities into it.
+    text_body = (
+        "Hello,\n\nHR has responded to your question:\n\n"
+        f"  {employee_question}\n\nHR's response:\n\n{hr_answer}\n\n"
+        "You can also see this reply in the HR Vichar app.\n"
+    )
+    send_email(to_email, subject, html_body, text_body)

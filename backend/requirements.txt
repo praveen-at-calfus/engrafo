@@ -36,12 +36,5 @@ pymupdf==1.25.1
 pymupdf4llm==0.0.17  # PDF -> Markdown for structure-based chunking
 pillow==11.1.0
 
-# --- Frontend ---
-# Pinned: 1.40.x uses tornado (not starlette), so it coexists with FastAPI's
-# starlette pin in this single shared image. Still supports st.dialog/toggle/etc.
-streamlit==1.40.2
-requests==2.32.3
-streamlit-cookies-manager==0.2.0  # persist login across browser refreshes
-
 # --- Tests ---
 pytest==8.3.4

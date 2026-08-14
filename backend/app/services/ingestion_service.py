@@ -58,7 +58,8 @@ def _get_header_splitter() -> MarkdownHeaderTextSplitter:
     return _header_splitter
 
 
-def _count_tokens(text: str) -> int:
+def count_tokens(text: str) -> int:
+    """Token count under the same encoding the splitter sizes chunks with."""
     global _encoder
     if _encoder is None:
         _encoder = tiktoken.get_encoding(_ENCODING_NAME)
@@ -200,7 +201,7 @@ def ingest_document(
                     page_number=page_number,
                     bbox=bbox,
                     text=chunk_text,
-                    token_count=_count_tokens(chunk_text),
+                    token_count=count_tokens(chunk_text),
                     embedding=embedding,
                 )
             )

@@ -2,6 +2,8 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
+      # These credentials are what DATABASE_URL below points at. Change one and
+      # you must change the other.
       POSTGRES_USER: hr-vichar
       POSTGRES_PASSWORD: hr-vichar
       POSTGRES_DB: hr-vichar
@@ -16,46 +18,48 @@ services:
       retries: 10
 
   mailhog:
-    image: mailhog/mailhog
+    image: mailhog/mailhog:v1.0.1
     ports:
       - "${MAILHOG_SMTP_PORT:-1025}:1025"   # SMTP
       - "${MAILHOG_UI_PORT:-8025}:8025"     # web UI
 
-  # Backend and frontend share one image (built here); the frontend just
-  # overrides the command to run Streamlit instead of uvicorn.
   backend:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: hr-vichar:latest
+    build: ./backend
+    image: hr-vichar-backend:latest
     env_file: .env
     environment:
+      # Facts of the compose network, not user configuration: inside it the
+      # database answers to the service name `db`, never to localhost. The
+      # DATABASE_URL in .env is for running the backend outside Docker.
       DATABASE_URL: postgresql+psycopg2://hr-vichar:hr-vichar@db:5432/hr-vichar
-      DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
     ports:
       - "${BACKEND_PORT:-8000}:8000"   # Swagger at http://localhost:8000/docs
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30   # the first start runs migrations before serving
+      start_period: 10s
     depends_on:
       db:
         condition: service_healthy
 
   frontend:
-    image: hr-vichar:latest
-    command:
-      - streamlit
-      - run
-      - frontend/streamlit_app.py
-      - --server.port=8501
-      - --server.address=0.0.0.0
-      - --server.headless=true
+    build: ./frontend
+    image: hr-vichar-frontend:latest
     env_file: .env
     environment:
+      # Same reasoning as DATABASE_URL above: on the compose network the API is
+      # reachable at the service name, whatever .env says for local runs.
       API_BASE_URL: http://backend:8000
     ports:
       - "${FRONTEND_PORT:-8501}:8501"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   pgdata:

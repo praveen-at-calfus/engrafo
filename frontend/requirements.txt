@@ -1,0 +1,11 @@
+# The frontend is a standalone Streamlit app; it talks to the backend only over
+# HTTP, so it shares no Python dependency with it.
+
+streamlit==1.40.2
+requests==2.32.3
+streamlit-cookies-manager==0.2.0  # persists login across browser refreshes
+
+# Imported directly by the themed charts. Streamlit already depends on both, but
+# code that imports a package should declare it.
+altair==5.5.0
+pandas==2.2.3

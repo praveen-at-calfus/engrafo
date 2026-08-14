@@ -1,8 +1,0 @@
-# Teal accent + sans-serif. Base/background are intentionally left unset so the
-# built-in light/dark toggle (hamburger menu -> Settings) keeps working in both modes.
-[theme]
-primaryColor = "#0E9B84"
-font = "sans serif"
-
-[server]
-headless = true

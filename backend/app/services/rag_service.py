@@ -337,7 +337,10 @@ def answer_query(
                 query_id=query.id,
                 answer_text=comparison_answer,
                 insufficient_evidence=False,
-                confidence=1.0,
+                # No confidence: this path reads two whole document versions
+                # rather than ranked passages, so there is no retrieval score
+                # and no self-rating to report. NULL says "not measured".
+                confidence=None,
                 model_name=settings.openai_chat_model,
             )
             db.add(answer)
