@@ -25,6 +25,9 @@ openai==1.59.6
 langchain==0.3.14
 langchain-openai==0.2.14
 langchain-text-splitters==0.3.4
+# Pulled in by langchain anyway, but the services import it directly (message
+# types, StructuredTool, prompt templates), so it is pinned as a direct dep.
+langchain-core==0.3.63
 tiktoken==0.8.0
 
 # --- Evaluation ---
