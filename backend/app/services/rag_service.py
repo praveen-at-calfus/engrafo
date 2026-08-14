@@ -290,6 +290,32 @@ def _build_citations(
     return citations
 
 
+def _cited_contexts(
+    retrieved: List[RetrievedChunk], cited_indices: List[int]
+) -> List[str]:
+    """The chunk texts the model actually cited (1-based brackets -> retrieved),
+    falling back to every retrieved chunk when it cited nothing valid. This is the
+    context the faithfulness gate holds the answer accountable to."""
+    seen = set()
+    contexts: List[str] = []
+    for bracket_number in cited_indices or []:
+        idx = bracket_number - 1
+        if 0 <= idx < len(retrieved) and idx not in seen:
+            seen.add(idx)
+            contexts.append(retrieved[idx].chunk.text)
+    return contexts or [rc.chunk.text for rc in retrieved]
+
+
+def _faithfulness_gate_score(
+    question: str, answer_text: str, contexts: List[str]
+) -> Optional[float]:
+    """Score faithfulness for the online gate, hopping lazily into eval_service
+    (which owns the ragas wiring) to avoid an import cycle."""
+    from app.services import eval_service
+
+    return eval_service.score_faithfulness(question, answer_text, contexts)
+
+
 def answer_query(
     db: Session, user: User, question: str, history: Optional[List] = None
 ) -> AskResult:
@@ -344,6 +370,22 @@ def answer_query(
 
         # Layer 2: trust the model's own judgement when it did run.
         insufficient = below_floor or llm_result.insufficient_evidence
+
+        # Layer 3: the online faithfulness gate. Independently verify the drafted
+        # answer is grounded in the context it cited; a confident-but-ungrounded
+        # answer is withheld and routed to HR rather than asserted. Fails open — an
+        # unscored (None) result leaves the model's own verdict untouched.
+        if not insufficient and settings.faithfulness_gate_enabled:
+            contexts = _cited_contexts(retrieved, llm_result.cited_chunks)
+            score = _faithfulness_gate_score(question, llm_result.answer, contexts)
+            if score is not None and score < settings.faithfulness_gate_threshold:
+                logger.info(
+                    "faithfulness gate tripped (%.2f < %.2f); escalating query %s",
+                    score, settings.faithfulness_gate_threshold, query.id,
+                )
+                insufficient = True
+            elif score is not None:
+                logger.info("faithfulness gate passed (%.2f) for query %s", score, query.id)
 
         if not insufficient:
             answer = Answer(

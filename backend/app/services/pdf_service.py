@@ -21,13 +21,22 @@ HIGHLIGHT_OPACITY = 0.35
 CROP_PAD_PTS = 180  # vertical context (in PDF points) kept around the highlight
 
 
+def _strip_markdown(text: str) -> str:
+    """Drop Markdown structural tokens so the needle matches the PDF's rendered
+    text. Chunks are now Markdown (headings, emphasis, tables), but ``search_for``
+    matches the plain glyphs on the page — so ``## Leave`` must search as ``Leave``."""
+    text = re.sub(r"[`*_#>|]", " ", text)          # emphasis / headings / tables
+    text = re.sub(r"^\s*[-+]\s+", " ", text, flags=re.MULTILINE)  # list bullets
+    return text
+
+
 def _needles(chunk_text: str) -> List[str]:
     """Progressively shorter search strings, most specific first.
 
     Tolerates whitespace/line-wrap differences between the chunker's text and
     the PDF's raw layout by falling back to a prefix, then the first sentence.
     """
-    normalized = " ".join(chunk_text.split())
+    normalized = " ".join(_strip_markdown(chunk_text).split())
     if not normalized:
         return []
     candidates = [normalized, normalized[:120]]

@@ -33,6 +33,7 @@ datasets==3.2.0
 
 # --- PDF handling ---
 pymupdf==1.25.1
+pymupdf4llm==0.0.17  # PDF -> Markdown for structure-based chunking
 pillow==11.1.0
 
 # --- Frontend ---

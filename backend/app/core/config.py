@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     # whether the question is even HR-related before anything escalates.
     retrieval_similarity_floor: float = 0.55
 
+    # Online faithfulness gate. After the model drafts a groundable answer, score
+    # it with ragas faithfulness against its cited context; below this floor the
+    # answer is withheld and the question is escalated to HR instead of asserted.
+    # This is a synchronous, LLM-based check — it adds latency/cost per answered
+    # query, and fails OPEN (serves the answer) if scoring errors or can't run.
+    faithfulness_gate_enabled: bool = True
+    faithfulness_gate_threshold: float = 0.7
+
     # Escalation de-duplication. Paraphrases score ~0.67-0.75 query-to-query,
     # distinct questions ~0.27, so 0.6 merges paraphrases without over-merging.
     escalation_dedup_threshold: float = 0.6

@@ -1,4 +1,11 @@
-"""Document ingestion: extract text per page, chunk, capture bboxes, embed, store."""
+"""Document ingestion: Markdown extraction, structure-based chunking, embed, store.
+
+Chunking is structure-based: pymupdf4llm renders each PDF page to Markdown, we
+split the whole document on its heading structure (LangChain's
+``MarkdownHeaderTextSplitter``) so sections stay whole even across page breaks,
+then cap each section to ``chunk_size_tokens`` with a recursive token splitter.
+Each chunk is attributed to the page where its text begins (see ``_locate_page``).
+"""
 
 from __future__ import annotations
 
@@ -7,9 +14,12 @@ import uuid
 from datetime import datetime
 from typing import List, Optional, Tuple
 
-import fitz  # PyMuPDF
+import pymupdf4llm
 import tiktoken
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_text_splitters import (
+    MarkdownHeaderTextSplitter,
+    RecursiveCharacterTextSplitter,
+)
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -19,7 +29,12 @@ from app.services import pdf_service
 from app.services.rag_service import embed_texts
 
 _ENCODING_NAME = "cl100k_base"
+# Split on the heading levels typical of policy PDFs; keep the heading line in the
+# section body (strip_headers=False) so the first chunk of a section carries its
+# own title as retrieval context, and so section text stays a page substring.
+_HEADERS_TO_SPLIT_ON = [("#", "h1"), ("##", "h2"), ("###", "h3"), ("####", "h4")]
 _splitter: Optional[RecursiveCharacterTextSplitter] = None
+_header_splitter: Optional[MarkdownHeaderTextSplitter] = None
 _encoder = None
 
 
@@ -34,6 +49,15 @@ def _get_splitter() -> RecursiveCharacterTextSplitter:
     return _splitter
 
 
+def _get_header_splitter() -> MarkdownHeaderTextSplitter:
+    global _header_splitter
+    if _header_splitter is None:
+        _header_splitter = MarkdownHeaderTextSplitter(
+            headers_to_split_on=_HEADERS_TO_SPLIT_ON, strip_headers=False
+        )
+    return _header_splitter
+
+
 def _count_tokens(text: str) -> int:
     global _encoder
     if _encoder is None:
@@ -41,21 +65,87 @@ def _count_tokens(text: str) -> int:
     return len(_encoder.encode(text))
 
 
-def extract_pages(pdf_path: str) -> List[Tuple[int, str]]:
-    """Return ``(page_number, text)`` for every page, page numbers 1-indexed."""
-    doc = fitz.open(pdf_path)
-    try:
-        return [(i + 1, doc[i].get_text()) for i in range(doc.page_count)]
-    finally:
-        doc.close()
+def extract_markdown_pages(pdf_path: str) -> List[Tuple[int, str]]:
+    """Return ``(page_number, markdown)`` for every page, page numbers 1-indexed."""
+    pages = pymupdf4llm.to_markdown(pdf_path, page_chunks=True)
+    return [(i + 1, (page.get("text") or "")) for i, page in enumerate(pages)]
 
 
-def chunk_page_text(page_number: int, text: str) -> List[str]:
-    """Split one page's text into chunks (each chunk stays on a single page)."""
-    text = text.strip()
-    if not text:
+def _concat_markdown(pages_md: List[Tuple[int, str]]) -> str:
+    """Raw Markdown for the whole document, for the heading splitter to see."""
+    return "\n\n".join((markdown or "") for _, markdown in pages_md)
+
+
+def _normalized_index(pages_md: List[Tuple[int, str]]) -> Tuple[str, List[int]]:
+    """A whitespace-collapsed view of the document plus a parallel page map.
+
+    Returns ``(norm_text, page_of)`` where ``page_of[i]`` is the source page of
+    ``norm_text[i]``. Page location searches this normalized text so a chunk that
+    contains newlines/reflowed whitespace still matches (the raw Markdown does
+    not), and every matched offset maps straight back to a page.
+    """
+    norm_chars: List[str] = []
+    page_of: List[int] = []
+    prev_space = False
+    for page_number, markdown in pages_md:
+        for char in (markdown or ""):
+            if char.isspace():
+                if prev_space:
+                    continue
+                norm_chars.append(" ")
+                prev_space = True
+            else:
+                norm_chars.append(char)
+                prev_space = False
+            page_of.append(page_number)
+        if not prev_space:  # page break collapses to a single space
+            norm_chars.append(" ")
+            page_of.append(page_number)
+            prev_space = True
+    return "".join(norm_chars), page_of
+
+
+def _locate_page(
+    norm_text: str, page_of: List[int], piece: str, cursor: int
+) -> Tuple[int, int]:
+    """Find where ``piece`` begins in the normalized text (searching forward from
+    ``cursor``) and return ``(page_number, next_cursor)``. Falls back to the
+    cursor's page when the piece can't be located, so a reflowed/spanning chunk
+    still gets a sensible page."""
+    needle = " ".join(piece.split())[:60]
+    index = norm_text.find(needle, cursor) if needle else -1
+    if index == -1 and needle:
+        index = norm_text.find(needle)  # retry from the top (overlap can rewind)
+    if index == -1:
+        index = min(cursor, max(len(page_of) - 1, 0))
+    if 0 <= index < len(page_of):
+        page_number = page_of[index]
+    else:
+        page_number = page_of[-1] if page_of else 1
+    return page_number, max(cursor, index + max(len(needle), 1))
+
+
+def chunk_document(pages_md: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
+    """Structure-based chunks over the whole document.
+
+    Sections are split on Markdown headings (so they may span page breaks), then
+    capped to ``chunk_size_tokens``. Returns ``(page_number, chunk_text)`` records.
+    """
+    full_md = _concat_markdown(pages_md)
+    if not full_md.strip():
         return []
-    return [chunk for chunk in _get_splitter().split_text(text) if chunk.strip()]
+    norm_text, page_of = _normalized_index(pages_md)
+
+    records: List[Tuple[int, str]] = []
+    cursor = 0
+    for section in _get_header_splitter().split_text(full_md):
+        for piece in _get_splitter().split_text(section.page_content):
+            piece = piece.strip()
+            if not piece:
+                continue
+            page_number, cursor = _locate_page(norm_text, page_of, piece, cursor)
+            records.append((page_number, piece))
+    return records
 
 
 def ingest_document(
@@ -96,11 +186,8 @@ def ingest_document(
             old.superseded_by_id = document_id
             document.version = old.version + 1
 
-    # Flatten pages into (page_number, chunk_text) records.
-    records: List[Tuple[int, str]] = []
-    for page_number, page_text in extract_pages(storage_path):
-        for chunk_text in chunk_page_text(page_number, page_text):
-            records.append((page_number, chunk_text))
+    # Structure-based chunks over the whole document (sections may span pages).
+    records = chunk_document(extract_markdown_pages(storage_path))
 
     if records:
         embeddings = embed_texts([text for _, text in records])

@@ -15,7 +15,11 @@ import math
 import uuid
 from typing import Dict, List, Optional
 
+import logging
+
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from pydantic import BaseModel
 from ragas import EvaluationDataset, evaluate
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.llms import LangchainLLMWrapper
@@ -26,12 +30,32 @@ from app.core.config import settings
 from app.models.answer import Answer
 from app.models.chunk import Chunk
 from app.models.citation import Citation
+from app.models.document import Document
 from app.models.eval_run import EvalGoldenQuestion, EvalRun
 from app.models.query import Query
 from app.services import rag_service
 
+logger = logging.getLogger(__name__)
+
 _RETRIEVAL_K = 5
 _GENERATION_SAMPLE_LIMIT = 20
+_MIN_CHUNK_CHARS = 200
+_CHUNKS_PER_DOCUMENT = 2
+_TOTAL_CURATED_CAP = 80
+
+_GOLDEN_GEN_SYSTEM_PROMPT = (
+    "You write evaluation questions for an HR knowledge-base retrieval system. "
+    "Given a single PASSAGE from an HR policy document, invent ONE specific, "
+    "realistic question a real employee might type into an HR chatbot that this "
+    "passage — and only this passage — fully and specifically answers. Then "
+    "answer it using ONLY facts stated in the passage.\n"
+    "- The question must be answerable without seeing any other passage.\n"
+    "- Ask it the way a real employee would; never say 'the passage' or 'the "
+    "document' in the question itself.\n"
+    "- The answer must be concise (1-3 sentences) and must not state any fact, "
+    "number, or claim not explicitly present in the passage.\n"
+    "- Avoid a yes/no question; prefer one with a substantive, checkable answer."
+)
 
 
 def _retrieval_metrics_for_question(db: Session, golden: EvalGoldenQuestion) -> Optional[Dict[str, float]]:
@@ -131,6 +155,30 @@ def _golden_context_samples(db: Session) -> List[dict]:
     return samples
 
 
+def score_faithfulness(
+    question: str, answer: str, contexts: List[str]
+) -> Optional[float]:
+    """Faithfulness (0-1) of a single answer against its contexts, for the online
+    gate. Returns ``None`` when it can't be scored (no context/answer, ragas
+    extracts no claims, or the scoring call errors) so the caller can fail open."""
+    if not contexts or not answer.strip():
+        return None
+    try:
+        result = evaluate(
+            EvaluationDataset.from_list(
+                [{"user_input": question, "response": answer, "retrieved_contexts": contexts}]
+            ),
+            metrics=[faithfulness],
+            llm=_ragas_llm(),
+            embeddings=_ragas_embeddings(),
+        )
+        value = float(result.to_pandas()["faithfulness"].mean())
+    except Exception:
+        logger.exception("online faithfulness gate scoring failed")
+        return None
+    return None if math.isnan(value) else value
+
+
 def compute_generation_metrics(db: Session, sample_limit: int = _GENERATION_SAMPLE_LIMIT) -> Dict[str, float]:
     metrics: Dict[str, float] = {}
     llm, embeddings = _ragas_llm(), _ragas_embeddings()
@@ -200,3 +248,99 @@ def promote_to_golden_set(db: Session, query_id: uuid.UUID, created_by: uuid.UUI
     db.commit()
     db.refresh(golden)
     return golden
+
+
+# --- Curated golden set, auto-generated from the document corpus -----------
+
+
+class GeneratedGolden(BaseModel):
+    question: str
+    answer: str
+
+
+_golden_gen_llm = None
+
+
+def _get_golden_gen_llm():
+    global _golden_gen_llm
+    if _golden_gen_llm is None:
+        llm = ChatOpenAI(model=settings.openai_chat_model, temperature=0, api_key=settings.openai_api_key)
+        _golden_gen_llm = llm.with_structured_output(GeneratedGolden)
+    return _golden_gen_llm
+
+
+def _existing_curated_chunk_ids(db: Session) -> set:
+    """Chunk ids already covered by a curated golden question, for idempotent reruns."""
+    rows = db.query(EvalGoldenQuestion.expected_chunk_ids).filter(EvalGoldenQuestion.source == "curated").all()
+    covered = set()
+    for (chunk_ids,) in rows:
+        covered.update(chunk_ids or [])
+    return covered
+
+
+def _pick_positions(n: int, count: int) -> List[int]:
+    """Evenly-spaced interior indices into a length-``n`` sequence, avoiding the ends."""
+    if n <= count:
+        return list(range(n))
+    return sorted({min(n - 1, round((i + 1) * n / (count + 1))) for i in range(count)})
+
+
+def _select_candidate_chunks(db: Session, per_document: int = _CHUNKS_PER_DOCUMENT) -> List[Chunk]:
+    """Pick up to ``per_document`` chunks per active document, at stable positions.
+
+    Positions are computed over the FULL qualifying list (not one already
+    shrunk by removing covered chunks) so a rerun lands on the exact same
+    chunks for an unchanged document, and the "already covered" filter then
+    correctly excludes them — rather than sliding onto fresh chunks each time.
+    """
+    already = _existing_curated_chunk_ids(db)
+    documents = db.query(Document).filter(Document.is_active.is_(True)).all()
+
+    candidates: List[Chunk] = []
+    for document in documents:
+        chunks = db.query(Chunk).filter(Chunk.document_id == document.id).order_by(Chunk.chunk_index).all()
+        qualifying = [c for c in chunks if len(c.text) >= _MIN_CHUNK_CHARS]
+        for position in _pick_positions(len(qualifying), per_document):
+            chunk = qualifying[position]
+            if chunk.id not in already:
+                candidates.append(chunk)
+    return candidates[:_TOTAL_CURATED_CAP]
+
+
+def generate_golden_qa(chunk: Chunk) -> GeneratedGolden:
+    messages = [
+        SystemMessage(content=_GOLDEN_GEN_SYSTEM_PROMPT),
+        HumanMessage(content=f"PASSAGE (page {chunk.page_number}):\n{chunk.text}"),
+    ]
+    return _get_golden_gen_llm().invoke(messages)
+
+
+def generate_curated_golden_set(
+    db: Session, per_document: int = _CHUNKS_PER_DOCUMENT
+) -> List[EvalGoldenQuestion]:
+    """Auto-generate curated golden Q&A pairs from unsampled chunks across active documents.
+
+    Safe to rerun: chunks already covered by an existing curated row are skipped,
+    so a rerun after new documents are ingested only adds rows for new chunks.
+    """
+    created: List[EvalGoldenQuestion] = []
+    for chunk in _select_candidate_chunks(db, per_document):
+        try:
+            qa = generate_golden_qa(chunk)
+        except Exception:
+            logger.exception("golden set generation failed for chunk %s", chunk.id)
+            continue
+
+        golden = EvalGoldenQuestion(
+            question_text=qa.question,
+            expected_answer=qa.answer,
+            expected_document_id=chunk.document_id,
+            expected_chunk_ids=[chunk.id],
+            source="curated",
+            created_by=None,
+        )
+        db.add(golden)
+        db.commit()
+        db.refresh(golden)
+        created.append(golden)
+    return created
